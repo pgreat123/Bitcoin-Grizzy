@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Bitcoin Grizzy</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body { background:#1a0a00; display:flex; align-items:center; justify-content:center; height:100vh; overflow:hidden; font-family:'Courier New',monospace; }
+
+#wrap { position:relative; width:480px; height:640px; overflow:hidden; border-radius:16px; box-shadow:0 0 60px #f7931a55; }
+
+canvas { display:block; width:480px; height:640px; }
+
+/* UI overlays */
+.ui { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; transition:opacity .3s; pointer-events:none; }
+.ui.active { pointer-events:all; }
+.ui.hide { opacity:0; pointer-events:none; }
+
+/* HUD */
+#hud { position:absolute; top:0; left:0; right:0; padding:14px 18px; display:flex; justify-content:space-between; align-items:flex-start; pointer-events:none; }
+.hud-pill { background:rgba(0,0,0,.55); border:2px solid #f7931a; border-radius:30px; padding:6px 14px; color:#fff; font-size:11px; line-height:1.6; letter-spacing:1px; }
+.hud-big { font-size:20px; font-weight:bold; color:#f7931a; line-height:1; }
+.hud-label { font-size:8px; color:#aaa; text-transform:uppercase; letter-spacing:2px; }
+#lives-row { font-size:16px; }
+#combo-pill { position:absolute; top:80px; left:50%; transform:translateX(-50%); background:rgba(0,255,100,.15); border:2px solid #00ff88; border-radius:20px; padding:4px 16px; color:#00ff88; font-size:10px; letter-spacing:2px; opacity:0; transition:opacity .2s; }
+#combo-pill.show { opacity:1; }
+
+/* TITLE */
+#title-ui { background:radial-gradient(ellipse at 50% 40%, #3a1800 0%, #0d0500 100%); }
+.game-title { font-size:42px; font-weight:900; color:#f7931a; text-shadow:0 0 40px #f7931a, 3px 3px 0 #7a3800; letter-spacing:-1px; text-align:center; line-height:1; font-family:'Georgia',serif; font-style:italic; }
+.game-sub { color:#c07040; font-size:10px; letter-spacing:4px; text-transform:uppercase; margin:6px 0 20px; }
+.grizzy-img { width:140px; height:140px; margin:0 auto 20px; display:block; border-radius:50%; border:4px solid #f7931a; box-shadow:0 0 30px #f7931a66; object-fit:cover; animation:float 3s ease-in-out infinite; }
+@keyframes float { 0%,100%{transform:translateY(0) rotate(-2deg)} 50%{transform:translateY(-10px) rotate(2deg)} }
+
+.btn { background:linear-gradient(135deg,#f7931a,#e07000); color:#fff; border:none; border-radius:8px; padding:14px 36px; font-family:'Courier New',monospace; font-size:13px; font-weight:bold; letter-spacing:3px; text-transform:uppercase; cursor:pointer; box-shadow:0 6px 0 #7a3800, 0 8px 20px #f7931a44; transition:transform .1s, box-shadow .1s; display:block; margin:8px auto; width:220px; }
+.btn:active { transform:translateY(4px); box-shadow:0 2px 0 #7a3800; }
+.btn.secondary { background:linear-gradient(135deg,#334,#223); box-shadow:0 6px 0 #111, 0 8px 20px #0004; }
+
+.hint { color:#664; font-size:9px; letter-spacing:2px; text-transform:uppercase; margin-top:14px; }
+#best-label { color:#f7931a88; font-size:9px; letter-spacing:2px; margin-top:10px; }
+
+/* GAME OVER */
+#go-ui { background:radial-gradient(ellipse at 50% 40%, #200000cc, #000000ee); backdrop-filter:blur(4px); }
+.go-title { font-size:52px; font-weight:900; color:#ff2222; text-shadow:3px 3px 0 #600, 0 0 30px #ff2222; font-family:'Georgia',serif; font-style:italic; }
+.go-score { font-size:32px; color:#f7931a; margin:8px 0 2px; font-weight:bold; }
+.go-sub { font-size:9px; color:#888; letter-spacing:3px; margin-bottom:20px; }
+.go-msg { font-size:10px; color:#aaa; letter-spacing:2px; margin-bottom:24px; text-align:center; line-height:1.8; }
+
+/* float text */
+.ftext { position:absolute; font-size:15px; font-weight:bold; pointer-events:none; text-shadow:1px 1px 0 #000; animation:ftAnim .8s forwards; }
+@keyframes ftAnim { 0%{opacity:1;transform:translateY(0) scale(1.2)} 100%{opacity:0;transform:translateY(-60px) scale(0.8)} }
+
+/* coin rain on gameover */
+.crain { position:absolute; top:-30px; font-size:20px; animation:cfall linear forwards; pointer-events:none; }
+@keyframes cfall { to{top:110%;opacity:0} }
+
+/* instructions */
+.instr { background:rgba(0,0,0,.4); border:1px solid #333; border-radius:8px; padding:12px 20px; margin:12px 0; font-size:9px; color:#888; letter-spacing:1px; line-height:2.2; text-align:center; }
+.instr span { color:#f7931a; }
+
+@media (max-width:500px) {
+  #wrap { width:100vw; height:100vh; border-radius:0; }
+  canvas { width:100vw; height:100vh; }
+}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+
+  <!-- HUD (shown during game) -->
+  <div id="hud" style="display:none">
+    <div class="hud-pill">
+      <div class="hud-big" id="score-disp">0</div>
+      <div class="hud-label">₿ sats</div>
+    </div>
+    <div class="hud-pill" style="text-align:right">
+      <div class="hud-label">lives</div>
+      <div id="lives-row">🐻🐻🐻</div>
+    </div>
+  </div>
+  <div id="combo-pill">🔥 <span id="combo-num">2</span>x COMBO!</div>
+
+  <!-- TITLE -->
+  <div class="ui active" id="title-ui">
+    <div class="game-title">BITCOIN<br>GRIZZY</div>
+    <div class="game-sub">Swing for the sats</div>
+    <img id="grizzy-face" class="grizzy-img" src="" alt="Grizzy">
+    <button class="btn" id="play-btn">▶ &nbsp;PLAY</button>
+    <div class="instr">
+      <span>TAP / CLICK / SPACE</span> — Jump &amp; Swing bat<br>
+      Hit <span>₿ coins</span> with your bat • Dodge <span>bombs</span><br>
+      Build combos for bonus sats!
+    </div>
+    <div id="best-label">BEST: <span id="title-best">0</span> SATS</div>
+  </div>
+
+  <!-- GAME OVER -->
+  <div class="ui hide" id="go-ui">
+    <div class="go-title">REKT!</div>
+    <div class="go-score">₿ <span id="go-score">0</span></div>
+    <div class="go-sub">SATS COLLECTED</div>
+    <div class="go-msg" id="go-msg">GRIZZY NEEDS MORE PRACTICE</div>
+    <button class="btn" id="retry-btn">🔄 &nbsp;SWING AGAIN</button>
+    <button class="btn secondary" id="menu-btn">🏠 &nbsp;MENU</button>
+  </div>
+</div>
+
+<script>
+// ─── CANVAS SETUP ────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const GAME_W = 480, GAME_H = 640;
+canvas.width = GAME_W; canvas.height = GAME_H;
+
+// ─── LOAD GRIZZY IMAGE ───────────────────────────────────────────────────────
+// We embed the uploaded image as a data URL via the img tag - use object-URL trick
+// Since we can't embed the actual upload, we'll draw Grizzy faithfully on canvas
+const GRIZZY_IMG = new Image();
+// Try to load from uploads path (works in local file context)
+GRIZZY_IMG.src = '/mnt/user-data/uploads/20260506_055238.jpg';
+GRIZZY_IMG.onerror = () => { GRIZZY_IMG._failed = true; };
+
+// Also set in the title screen
+const titleImg = document.getElementById('grizzy-face');
+titleImg.src = '/mnt/user-data/uploads/20260506_055238.jpg';
+titleImg.onerror = () => { titleImg.style.display='none'; };
+
+// ─── GAME CONSTANTS ───────────────────────────────────────────────────────────
+const GROUND_Y = GAME_H - 120;   // ground line y
+const GRAVITY   = 0.55;
+const JUMP_V    = -13;
+
+// ─── STATE ────────────────────────────────────────────────────────────────────
+let state = 'title'; // 'title' | 'game' | 'gameover'
+let score = 0, lives = 3, highScore = 0, combo = 0, comboTimer = 0;
+let frameN = 0;
+let gameSpeed = 3;
+let raf = null;
+
+// Grizzy player
+let G = {};
+
+// Arrays
+let coins = [];
+let obstacles = [];
+let particles = [];
+let floatTexts = [];
+let bgClouds = [];
+let bgBuildings = [];
+
+// Swing state
+let swingActive = false;
+let swingFrame  = 0;
+let swingCD     = 0;
+const SWING_DUR = 16;
+
+// ─── INIT PLAYER ─────────────────────────────────────────────────────────────
+function initPlayer() {
+  G = {
+    x: 100,
+    y: GROUND_Y - 80,
+    w: 60,
+    h: 80,
+    vy: 0,
+    onGround: true,
+    dead: false,
+  };
+}
+
+// ─── INIT BACKGROUND ─────────────────────────────────────────────────────────
+function initBG() {
+  bgClouds = [];
+  for (let i = 0; i < 5; i++) {
+    bgClouds.push({ x: Math.random()*GAME_W, y: 40+Math.random()*120, w: 60+Math.random()*80, s: 0.3+Math.random()*0.4 });
+  }
+  bgBuildings = [];
+  for (let i = 0; i < 8; i++) {
+    bgBuildings.push({ x: i*80+Math.random()*40, h: 60+Math.random()*120, w: 40+Math.random()*30 });
+  }
+}
+
+// ─── INPUT ────────────────────────────────────────────────────────────────────
+function doInput() {
+  if (state !== 'game') return;
+  // Jump
+  if (G.onGround && !G.dead) {
+    G.vy = JUMP_V;
+    G.onGround = false;
+    spawnParticles(G.x + G.w/2, G.y + G.h, '#f7931a', 6);
+  }
+  // Swing
+  if (swingCD <= 0 && !G.dead) {
+    swingActive = true;
+    swingFrame  = 0;
+    swingCD     = 22;
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowUp') { e.preventDefault(); doInput(); }
+});
+canvas.addEventListener('pointerdown', e => { e.preventDefault(); doInput(); });
+document.getElementById('wrap').addEventListener('pointerdown', e => {
+  if (state === 'game') { e.preventDefault(); doInput(); }
+});
+
+// ─── SPAWN COINS ─────────────────────────────────────────────────────────────
+const COIN_TYPES = [
+  { type:'bitcoin',  sym:'₿',  pts:10,  color:'#f7931a', glow:'#f7931a', good:true  },
+  { type:'lightning',sym:'⚡', pts:30,  color:'#ffe000', glow:'#ffe000', good:true  },
+  { type:'gold',     sym:'💰', pts:20,  color:'#ffd700', glow:'#ffd700', good:true  },
+  { type:'bomb',     sym:'💣', pts:-1,  color:'#ff2222', glow:'#ff0000', good:false },
+  { type:'fiat',     sym:'$',  pts:-1,  color:'#888888', glow:'#aaaaaa', good:false },
+];
+
+let spawnTimer = 0;
+
+function spawnCoin() {
+  const roll = Math.random();
+  // More good coins early, balanced later
+  let pool;
+  if (score < 30)  pool = [0,0,0,1,2];         // mostly bitcoins
+  else if (score < 100) pool = [0,0,1,2,3,4];  // mix
+  else             pool = [0,0,1,2,2,3,3,4,4]; // harder
+
+  const def = COIN_TYPES[pool[Math.floor(Math.random()*pool.length)]];
+  const size = 28;
+
+  // Y position: on ground or floating at jump height
+  const yOptions = [
+    GROUND_Y - size/2 - 10,               // ground level
+    GROUND_Y - 100,                         // mid air
+    GROUND_Y - 175,                         // high (need jump)
+  ];
+  const y = yOptions[Math.floor(Math.random() * (score < 20 ? 2 : 3))];
+
+  coins.push({ ...def, x: GAME_W + size, y, size, spin:0, spinV:0.08, hit:false, hitAge:0, vy:0 });
+}
+
+let obstTimer = 0;
+function spawnObstacle() {
+  if (score < 15) return; // no obstacles early on
+  const types = [
+    { w:28, h:60, color:'#cc2200', sym:'🪨', label:'ROCK' },
+    { w:22, h:80, color:'#225500', sym:'🌵', label:'CACTUS' },
+  ];
+  const t = types[Math.floor(Math.random()*types.length)];
+  obstacles.push({ x: GAME_W+30, y: GROUND_Y - t.h, w: t.w, h: t.h, ...t });
+}
+
+// ─── PARTICLES ────────────────────────────────────────────────────────────────
+function spawnParticles(x, y, color, n=12) {
+  for (let i=0;i<n;i++) {
+    const a = Math.random()*Math.PI*2;
+    const sp = 2+Math.random()*6;
+    particles.push({ x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-3, r:3+Math.random()*4, color, life:30, max:30 });
+  }
+}
+
+// Float texts
+function addFT(x, y, txt, color) {
+  floatTexts.push({ x, y, txt, color, life:50 });
+}
+
+// ─── HIT DETECTION ────────────────────────────────────────────────────────────
+// Bat box (front of Grizzy, extended during swing)
+function batBox() {
+  const progress = swingFrame / SWING_DUR;
+  const ext = swingActive ? (30 + 35 * Math.sin(progress * Math.PI)) : 0;
+  return {
+    x: G.x - 10 - ext,
+    y: G.y + 5,
+    w: ext + 15,
+    h: 30,
+  };
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+}
+
+function circleRect(cx, cy, cr, rx, ry, rw, rh) {
+  const nearX = Math.max(rx, Math.min(cx, rx+rw));
+  const nearY = Math.max(ry, Math.min(cy, ry+rh));
+  const dx = cx-nearX, dy = cy-nearY;
+  return dx*dx+dy*dy < cr*cr;
+}
+
+// ─── DRAWING ─────────────────────────────────────────────────────────────────
+
+// Sky gradient
+function drawBG() {
+  const sky = ctx.createLinearGradient(0,0,0,GROUND_Y);
+  sky.addColorStop(0,'#0a0520');
+  sky.addColorStop(0.5,'#1a0a40');
+  sky.addColorStop(1,'#2a1060');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0,0,GAME_W,GAME_H);
+
+  // Stars
+  ctx.fillStyle='rgba(255,255,255,0.6)';
+  for (let i=0;i<60;i++) {
+    const sx = (i*137+frameN*0.05)%GAME_W;
+    const sy = (i*97)%(GROUND_Y*0.7);
+    const ss = 0.5+Math.sin(frameN*0.05+i)*0.5;
+    ctx.beginPath(); ctx.arc(sx,sy,ss,0,Math.PI*2); ctx.fill();
+  }
+
+  // Moon
+  ctx.fillStyle='#fffde0';
+  ctx.shadowColor='#fffde0'; ctx.shadowBlur=20;
+  ctx.beginPath(); ctx.arc(380,60,28,0,Math.PI*2); ctx.fill();
+  ctx.shadowBlur=0;
+  // Moon crater
+  ctx.fillStyle='#e8e0a0';
+  ctx.beginPath(); ctx.arc(372,55,7,0,Math.PI*2); ctx.fill();
+
+  // Bitcoin city silhouette
+  ctx.fillStyle='#110030';
+  bgBuildings.forEach(b => {
+    ctx.fillRect(b.x, GROUND_Y-b.h, b.w, b.h);
+    // Bitcoin sign on buildings
+    if (b.h > 100) {
+      ctx.fillStyle='#f7931a33';
+      ctx.font='16px monospace';
+      ctx.textAlign='center';
+      ctx.fillText('₿', b.x+b.w/2, GROUND_Y-b.h+22);
+      ctx.fillStyle='#110030';
+    }
+  });
+
+  // Scroll buildings
+  bgBuildings.forEach(b => { b.x -= gameSpeed*0.25; if (b.x+b.w < 0) { b.x = GAME_W+Math.random()*80; b.h=60+Math.random()*120; b.w=40+Math.random()*30; }});
+
+  // Ground
+  const gnd = ctx.createLinearGradient(0,GROUND_Y,0,GAME_H);
+  gnd.addColorStop(0,'#c07070');
+  gnd.addColorStop(1,'#7a3a3a');
+  ctx.fillStyle=gnd;
+  ctx.fillRect(0,GROUND_Y,GAME_W,GAME_H-GROUND_Y);
+
+  // Ground line detail
+  ctx.strokeStyle='#e09090'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(0,GROUND_Y); ctx.lineTo(GAME_W,GROUND_Y); ctx.stroke();
+
+  // Ground tiles
+  for (let gx=0; gx<GAME_W; gx+=40) {
+    const tx = ((gx - frameN*gameSpeed*0.5%40)+40)%40*1 + gx;
+    ctx.fillStyle = gx%80===0 ? '#b86868' : '#c07070';
+    ctx.fillRect(gx, GROUND_Y+3, 40, 8);
+  }
+
+  // Clouds
+  ctx.fillStyle='rgba(200,180,255,0.15)';
+  bgClouds.forEach(cl => {
+    ctx.beginPath();
+    ctx.arc(cl.x, cl.y, cl.w*0.4, 0, Math.PI*2);
+    ctx.arc(cl.x+cl.w*0.3, cl.y-8, cl.w*0.3, 0, Math.PI*2);
+    ctx.arc(cl.x+cl.w*0.6, cl.y, cl.w*0.35, 0, Math.PI*2);
+    ctx.fill();
+    cl.x -= cl.s;
+    if (cl.x + cl.w < 0) cl.x = GAME_W + cl.w;
+  });
+}
+
+function drawGrizzy() {
+  const x = G.x, y = G.y, w = G.w, h = G.h;
+  const cx = x + w/2, cy = y + h/2;
+
+  // Try to draw the NFT image if loaded
+  if (!GRIZZY_IMG._failed && GRIZZY_IMG.complete && GRIZZY_IMG.naturalWidth > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 12);
+    ctx.clip();
+    ctx.drawImage(GRIZZY_IMG, x, y, w, h);
+    ctx.restore();
+
+    // Bat overlay
+    drawBat(x, y, w, h);
+    return;
+  }
+
+  // Fallback: draw Grizzy from scratch ─────────────────────────────────────
+  ctx.save();
+
+  // Body (shirt)
+  ctx.fillStyle='#8ab4d4';
+  ctx.beginPath();
+  ctx.ellipse(cx, y+h*0.72, w*0.46, h*0.32, 0, 0, Math.PI*2); ctx.fill();
+
+  // Duck print dots on shirt
+  ctx.fillStyle='rgba(255,248,220,0.4)';
+  [[cx-12,y+h*0.65],[cx+10,y+h*0.72],[cx-8,y+h*0.82],[cx+14,y+h*0.6]].forEach(([dx,dy])=>{
+    ctx.beginPath(); ctx.arc(dx,dy,3,0,Math.PI*2); ctx.fill();
+  });
+
+  // Head
+  ctx.fillStyle='#a0714a';
+  ctx.beginPath();
+  ctx.ellipse(cx, y+h*0.38, w*0.38, h*0.34, 0, 0, Math.PI*2); ctx.fill();
+
+  // Ears
+  ctx.beginPath(); ctx.arc(cx-w*0.32, y+h*0.12, w*0.14, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx+w*0.32, y+h*0.12, w*0.14, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle='#c09070';
+  ctx.beginPath(); ctx.arc(cx-w*0.32, y+h*0.12, w*0.08, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx+w*0.32, y+h*0.12, w*0.08, 0, Math.PI*2); ctx.fill();
+
+  // Cap
+  ctx.fillStyle='#3d2010';
+  ctx.beginPath(); ctx.ellipse(cx, y+h*0.16, w*0.42, h*0.1, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, y+h*0.18, w*0.38, Math.PI, 0); ctx.fill();
+  // Bitcoin on cap
+  ctx.fillStyle='#f7931a'; ctx.font=`bold ${w*0.22}px monospace`; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('₿', cx, y+h*0.12);
+
+  // Eyes
+  ctx.fillStyle='#2a1a0a';
+  ctx.beginPath(); ctx.arc(cx-w*0.12, y+h*0.38, w*0.07, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx+w*0.12, y+h*0.38, w*0.07, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle='#fff';
+  ctx.beginPath(); ctx.arc(cx-w*0.1, y+h*0.36, w*0.03, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx+w*0.14, y+h*0.36, w*0.03, 0, Math.PI*2); ctx.fill();
+
+  // Nose
+  ctx.fillStyle='#7a4a2a';
+  ctx.beginPath(); ctx.ellipse(cx, y+h*0.46, w*0.1, h*0.06, 0, 0, Math.PI*2); ctx.fill();
+
+  // Smile + tongue
+  ctx.strokeStyle='#5a3010'; ctx.lineWidth=2.5; ctx.lineCap='round';
+  ctx.beginPath(); ctx.arc(cx, y+h*0.5, w*0.16, 0.1, Math.PI-0.1); ctx.stroke();
+  if (swingActive) {
+    ctx.fillStyle='#e06080';
+    ctx.beginPath(); ctx.ellipse(cx, y+h*0.56, w*0.07, h*0.06, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle='#c04060';
+    ctx.beginPath(); ctx.arc(cx, y+h*0.6, w*0.06, 0, Math.PI); ctx.fill();
+  }
+
+  ctx.restore();
+  drawBat(x, y, w, h);
+}
+
+function drawBat(x, y, w, h) {
+  ctx.save();
+  const cx = x + w/2, cy = y + h/2;
+  ctx.translate(cx - w*0.5, cy - h*0.1);
+
+  // Swing angle: resting = -0.4rad, swing forward = +0.8rad
+  let angle = -0.4;
+  if (swingActive) {
+    const t = swingFrame / SWING_DUR;
+    angle = -0.4 + Math.sin(t * Math.PI) * 1.6;
+  }
+  ctx.rotate(angle);
+
+  // Handle
+  ctx.fillStyle='#c8942a';
+  ctx.fillRect(-w*0.5, -5, w*0.55, 10);
+  // Barrel
+  ctx.fillStyle='#daa84a';
+  ctx.beginPath(); ctx.ellipse(-w*0.5, 0, w*0.13, 16, 0, 0, Math.PI*2); ctx.fill();
+  // Shine
+  ctx.fillStyle='rgba(255,255,200,0.4)';
+  ctx.beginPath(); ctx.ellipse(-w*0.5-4, -4, w*0.06, 7, -0.4, 0, Math.PI*2); ctx.fill();
+
+  ctx.restore();
+}
+
+function drawCoin(c) {
+  if (c.hit && c.hitAge > 1) return;
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.rotate(c.spin);
+
+  const s = c.size;
+  const alpha = c.hit ? Math.max(0, 1 - c.hitAge) : 1;
+  const scale = c.hit ? (1 + c.hitAge * 0.6) : 1;
+  ctx.globalAlpha = alpha;
+  ctx.scale(scale, scale);
+
+  // Glow
+  ctx.shadowColor = c.glow;
+  ctx.shadowBlur = 18;
+
+  // Outer ring
+  ctx.fillStyle = c.color;
+  ctx.beginPath(); ctx.arc(0, 0, s, 0, Math.PI*2); ctx.fill();
+
+  ctx.shadowBlur = 0;
+  // Inner
+  ctx.fillStyle = c.good ? 'rgba(255,255,200,0.25)' : 'rgba(0,0,0,0.3)';
+  ctx.beginPath(); ctx.arc(0, 0, s*0.75, 0, Math.PI*2); ctx.fill();
+
+  // Highlight
+  ctx.fillStyle='rgba(255,255,255,0.4)';
+  ctx.beginPath(); ctx.arc(-s*0.2,-s*0.25,s*0.3,0,Math.PI*2); ctx.fill();
+
+  // Symbol
+  ctx.fillStyle = c.good ? '#fff' : '#ffaaaa';
+  ctx.font = `bold ${s*0.9}px monospace`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(c.sym, 0, 1);
+
+  ctx.restore();
+}
+
+function drawObstacle(o) {
+  ctx.save();
+  ctx.fillStyle=o.color;
+  // Simple block
+  ctx.fillRect(o.x, o.y, o.w, o.h);
+  // Highlight
+  ctx.fillStyle='rgba(255,255,255,0.15)';
+  ctx.fillRect(o.x, o.y, o.w, 6);
+  // Symbol
+  ctx.font='18px monospace'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(o.sym, o.x+o.w/2, o.y+o.h*0.4);
+  ctx.restore();
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.save();
+    ctx.globalAlpha = p.life/p.max;
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r*(p.life/p.max), 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+  });
+}
+
+function drawFloatTexts() {
+  floatTexts.forEach(ft => {
+    ctx.save();
+    ctx.globalAlpha = ft.life/50;
+    ctx.font = `bold 16px 'Courier New'`;
+    ctx.textAlign='center';
+    ctx.fillStyle = ft.color;
+    ctx.strokeStyle='rgba(0,0,0,0.7)'; ctx.lineWidth=3;
+    ctx.strokeText(ft.txt, ft.x, ft.y);
+    ctx.fillText(ft.txt, ft.x, ft.y);
+    ctx.restore();
+  });
+}
+
+// ─── GAME LOGIC ───────────────────────────────────────────────────────────────
+function update() {
+  frameN++;
+  if (G.dead) return;
+
+  // Speed ramp
+  gameSpeed = 3 + Math.min(score * 0.04, 5);
+
+  // Player physics
+  if (!G.onGround) {
+    G.vy += GRAVITY;
+    G.y  += G.vy;
+    if (G.y >= GROUND_Y - G.h) {
+      G.y = GROUND_Y - G.h;
+      G.vy = 0;
+      G.onGround = true;
+    }
+  }
+
+  // Swing timing
+  if (swingActive) {
+    swingFrame++;
+    if (swingFrame >= SWING_DUR) { swingActive = false; swingFrame = 0; }
+  }
+  if (swingCD > 0) swingCD--;
+
+  // Combo timer
+  if (comboTimer > 0) { comboTimer--; }
+  else if (combo > 0) { combo = 0; updateComboUI(); }
+
+  // Spawn coins
+  spawnTimer--;
+  if (spawnTimer <= 0) {
+    spawnCoin();
+    const interval = Math.max(35, 80 - Math.floor(score*0.3));
+    spawnTimer = interval + Math.floor(Math.random()*20);
+  }
+
+  // Spawn obstacles
+  obstTimer--;
+  if (obstTimer <= 0) {
+    spawnObstacle();
+    obstTimer = 100 + Math.floor(Math.random()*80);
+  }
+
+  // Bat hitbox
+  const bat = batBox();
+
+  // Update & check coins
+  for (let i = coins.length-1; i >= 0; i--) {
+    const c = coins[i];
+    if (c.hit) { c.hitAge += 0.1; if (c.hitAge > 1) coins.splice(i,1); continue; }
+    c.x -= gameSpeed;
+    c.spin += c.spinV;
+
+    // Bat hits coin?
+    if (swingActive && swingFrame > 4 && swingFrame < SWING_DUR-2 &&
+        circleRect(c.x, c.y, c.size, bat.x, bat.y, bat.w, bat.h)) {
+      c.hit = true;
+      if (c.good) {
+        combo++;
+        comboTimer = 80;
+        const pts = c.pts * (combo > 1 ? combo : 1);
+        score += pts;
+        updateScoreUI();
+        spawnParticles(c.x, c.y, c.color, 14);
+        addFT(c.x, c.y-20, `+${pts}`, combo>2?'#00ff88':'#ffd700');
+        updateComboUI();
+      } else {
+        // Hit a bomb - oops, still registers as "you hit it" but costs a life
+        loseLife();
+        spawnParticles(c.x, c.y, '#ff3300', 18);
+        addFT(c.x, c.y-20, `-LIFE!`, '#ff2222');
+      }
+      coins.splice(i,1);
+      continue;
+    }
+
+    // Coin passes player without being hit
+    if (c.x + c.size < G.x - 10) {
+      if (c.good) {
+        // Missed a good coin - no penalty, just gone
+      } else {
+        // Hazard passed safely - fine
+      }
+      coins.splice(i,1);
+      continue;
+    }
+
+    // Body collision with BAD coin (if you walk into it without swinging)
+    if (!c.good && circleRect(c.x, c.y, c.size*0.7, G.x, G.y, G.w, G.h)) {
+      c.hit = true;
+      loseLife();
+      spawnParticles(c.x, c.y, '#ff2200', 12);
+      addFT(c.x, c.y-20, `-LIFE!`, '#ff2222');
+      coins.splice(i,1);
+    }
+  }
+
+  // Update obstacles
+  for (let i = obstacles.length-1; i >= 0; i--) {
+    const o = obstacles[i];
+    o.x -= gameSpeed;
+    if (o.x + o.w < 0) { obstacles.splice(i,1); continue; }
+    // Collision with Grizzy body
+    if (rectsOverlap({x:G.x+8,y:G.y+8,w:G.w-16,h:G.h-8}, o)) {
+      obstacles.splice(i,1);
+      loseLife();
+      spawnParticles(G.x+G.w/2, G.y+G.h/2, '#ff4400', 16);
+      addFT(G.x+G.w/2, G.y-20, `-LIFE!`, '#ff2222');
+    }
+  }
+
+  // Particles
+  particles.forEach(p => { p.x+=p.vx; p.y+=p.vy; p.vy+=0.12; p.life--; });
+  particles = particles.filter(p => p.life > 0);
+
+  // Float texts
+  floatTexts.forEach(ft => { ft.y -= 1.2; ft.life--; });
+  floatTexts = floatTexts.filter(ft => ft.life > 0);
+}
+
+function loseLife() {
+  lives = Math.max(0, lives-1);
+  updateLivesUI();
+  // Camera shake via canvas translate below
+  screenShakeN = 12;
+  if (lives <= 0 && !G.dead) {
+    G.dead = true;
+    setTimeout(triggerGameOver, 600);
+  }
+}
+
+let screenShakeN = 0;
+
+// ─── MAIN LOOP ────────────────────────────────────────────────────────────────
+function loop() {
+  ctx.save();
+  if (screenShakeN > 0) {
+    ctx.translate((Math.random()-.5)*screenShakeN, (Math.random()-.5)*screenShakeN);
+    screenShakeN -= 2;
+  }
+  update();
+  drawBG();
+  obstacles.forEach(o => drawObstacle(o));
+  coins.forEach(c => drawCoin(c));
+  drawParticles();
+  drawGrizzy();
+  // Draw bat zone debug off
+  drawFloatTexts();
+
+  // Bat swing visual feedback arc
+  if (swingActive) {
+    const bat = batBox();
+    ctx.save();
+    ctx.strokeStyle='rgba(247,147,26,0.35)';
+    ctx.lineWidth=3;
+    ctx.setLineDash([4,4]);
+    ctx.strokeRect(bat.x, bat.y, bat.w, bat.h);
+    ctx.restore();
+  }
+
+  ctx.restore();
+  if (state === 'game') raf = requestAnimationFrame(loop);
+}
+
+// ─── UI UPDATE HELPERS ────────────────────────────────────────────────────────
+function updateScoreUI() {
+  document.getElementById('score-disp').textContent = score;
+}
+function updateLivesUI() {
+  const hearts = ['🐻','🐻','🐻'].slice(0, lives).join('') || '💀';
+  document.getElementById('lives-row').textContent = hearts;
+}
+function updateComboUI() {
+  const el = document.getElementById('combo-pill');
+  const num = document.getElementById('combo-num');
+  if (combo > 1) {
+    num.textContent = combo;
+    el.classList.add('show');
+  } else {
+    el.classList.remove('show');
+  }
+}
+
+// ─── SCREEN TRANSITIONS ───────────────────────────────────────────────────────
+function showTitle() {
+  state = 'title';
+  cancelAnimationFrame(raf);
+  document.getElementById('hud').style.display = 'none';
+  document.getElementById('title-ui').classList.remove('hide');
+  document.getElementById('title-ui').classList.add('active');
+  document.getElementById('go-ui').classList.add('hide');
+  document.getElementById('go-ui').classList.remove('active');
+  document.getElementById('title-best').textContent = highScore;
+  // Draw static title background
+  drawBG();
+}
+
+function startGame() {
+  state = 'game';
+  score = 0; lives = 3; combo = 0; comboTimer = 0; frameN = 0;
+  gameSpeed = 3; swingActive = false; swingFrame = 0; swingCD = 0;
+  coins = []; obstacles = []; particles = []; floatTexts = [];
+  spawnTimer = 60; obstTimer = 120; screenShakeN = 0;
+  initPlayer(); initBG();
+  updateScoreUI(); updateLivesUI(); updateComboUI();
+  document.getElementById('hud').style.display = 'flex';
+  document.getElementById('title-ui').classList.add('hide');
+  document.getElementById('title-ui').classList.remove('active');
+  document.getElementById('go-ui').classList.add('hide');
+  document.getElementById('go-ui').classList.remove('active');
+  cancelAnimationFrame(raf);
+  loop();
+}
+
+function triggerGameOver() {
+  state = 'gameover';
+  cancelAnimationFrame(raf);
+  if (score > highScore) highScore = score;
+  document.getElementById('hud').style.display = 'none';
+  document.getElementById('go-score').textContent = score;
+  const msgs = score < 20 ? 'Grizzy just woke up 😴\nNeed more coffee!' :
+               score < 60 ? 'Stacking sats slowly 📈\nKeep swinging!' :
+               score < 150 ? 'Grizzy is BASED 💪\nHODL the bat!' :
+               score < 300 ? 'FULL SEND! 🚀\nTo the moon, Grizzy!' :
+               '🏆 BITCOIN LEGEND 🏆\nSatoshi would be proud!';
+  document.getElementById('go-msg').textContent = msgs;
+  document.getElementById('go-ui').classList.remove('hide');
+  document.getElementById('go-ui').classList.add('active');
+
+  // Coin rain
+  const wrap = document.getElementById('wrap');
+  for (let i=0; i<20; i++) {
+    setTimeout(()=>{
+      const el = document.createElement('div');
+      el.className='crain';
+      el.textContent = ['₿','🪙','⚡','💰'][Math.floor(Math.random()*4)];
+      el.style.left = Math.random()*95+'%';
+      el.style.animationDuration = (1+Math.random()*2.5)+'s';
+      wrap.appendChild(el);
+      setTimeout(()=>el.remove(), 4000);
+    }, i*140);
+  }
+}
+
+// ─── BUTTON WIRING ────────────────────────────────────────────────────────────
+document.getElementById('play-btn').addEventListener('click', startGame);
+document.getElementById('retry-btn').addEventListener('click', startGame);
+document.getElementById('menu-btn').addEventListener('click', showTitle);
+
+// ─── BOOT ─────────────────────────────────────────────────────────────────────
+initBG();
+showTitle();
+// Draw a nice title BG frame
+requestAnimationFrame(() => { drawBG(); });
+</script>
+</body>
+</html>
+
